@@ -13,6 +13,25 @@
   "is_meta": false,
   "releases": [
     {
+      "version": "1.0.1",
+      "tag": "v1.0.1",
+      "released_at": "2026-12-14T10:54:04.9317922Z",
+      "channel": "Stable",
+      "release_notes": "- A number right after a \u0060v\u0060/\u0060V\u0060 tag is a version, never the episode: \u006011v2\u0060 \u2192 \u006011v3\u0060 (or \u006011 v1\u0060 \u2192 \u006011 v2\u0060) is no longer read as the next episode.\n- A file name needs some title text before the episode number, so title-less names like \u0060S01E05-Some Title\u0060 from different shows are not linked to each other.\n- \u0060simulation/\u0060 runs the real provider leave-one-out over a library export, to measure wrong picks on a real library.\n\nRequires Shoko Server with \u0060Shoko.Abstractions\u0060 \u00606.0.1\u0060.",
+      "is_meta": false,
+      "dependencies": [],
+      "archives": [
+        {
+          "runtime": "any",
+          "abstraction": "6.0.1",
+          "url": "https://github.com/InvisibleSymbol/shoko-plugin-next-episode/releases/download/v1.0.1/NextEpisodeMatcher-v1.0.1-any.zip",
+          "checksum": "sha256:5629da30116f6953d17ec2218f96a2b82acb1606226581ca69cfb2e045e8ff1d",
+          "packed_size": 42894,
+          "unpacked_size": 99089
+        }
+      ]
+    },
+    {
       "version": "1.0.0",
       "tag": "v1.0.0",
       "released_at": "2026-12-14T10:41:18.3105957Z",
