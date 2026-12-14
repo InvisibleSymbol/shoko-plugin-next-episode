@@ -1,6 +1,35 @@
 {
   "id": "7399b0b9-6791-484b-9f6c-78b98728afdf",
   "name": "Next Episode Matcher",
+  "overview": "Links a file AniDB does not know yet to the episode after the one its previous file is linked to, when the two file names differ only in the episode number and the CRC tag.",
+  "namespace": "next-episode",
   "repository_url": "https://github.com/InvisibleSymbol/shoko-plugin-next-episode",
-  "releases": []
+  "tags": [
+    "release-provider",
+    "release",
+    "filename",
+    "anidb"
+  ],
+  "is_meta": false,
+  "releases": [
+    {
+      "version": "1.0.0",
+      "tag": "v1.0.0",
+      "released_at": "2026-12-14T10:41:18.3105957Z",
+      "channel": "Stable",
+      "release_notes": "First release. Links a file AniDB does not know yet to the episode after its previous file\u0027s, when the two names differ only in the episode number and their own CRC tags. AniDB\u0027s release replaces it once AniDB has the file.\n\nRequires Shoko Server with \u0060Shoko.Abstractions\u0060 \u00606.0.1\u0060.",
+      "is_meta": false,
+      "dependencies": [],
+      "archives": [
+        {
+          "runtime": "any",
+          "abstraction": "6.0.1",
+          "url": "https://github.com/InvisibleSymbol/shoko-plugin-next-episode/releases/download/v1.0.0/NextEpisodeMatcher-v1.0.0-any.zip",
+          "checksum": "sha256:647cad03d5835f5c95fac3c95a0d5289d236ff3a169048a00fde4ff175bb4608",
+          "packed_size": 42328,
+          "unpacked_size": 97580
+        }
+      ]
+    }
+  ]
 }
