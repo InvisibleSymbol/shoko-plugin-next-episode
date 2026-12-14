@@ -70,6 +70,16 @@ podman run --rm -v "$PWD":/src:Z -w /src mcr.microsoft.com/dotnet/sdk:10.0 dotne
 
 ## Install
 
-1. Copy the contents of `source/Shoko.Plugin.NextEpisode/bin/Release/net10.0/` into a folder of its own in Shoko's `plugins` folder.
-2. Restart Shoko.
-3. In the Web UI, enable the **Next Episode** release provider and keep it after AniDB.
+1. In the Shoko Web UI, open **Settings → Plugin Management → Repositories → Add Repository** and add:
+
+   ```
+   https://raw.githubusercontent.com/InvisibleSymbol/shoko-plugin-next-episode/metadata/manifest.json
+   ```
+
+2. Under **Browse**, install **Next Episode Matcher** and restart Shoko.
+3. Under **Settings → Hashing & Release**, enable the **Next Episode** release provider and keep it after AniDB.
+
+## Releasing
+
+1. Set `<Version>` in `Directory.Build.props`.
+2. Publish a GitHub release tagged `v<version>`. The release workflow builds and tests it, attaches the zip and adds the release to `manifest.json` on the `metadata` branch.

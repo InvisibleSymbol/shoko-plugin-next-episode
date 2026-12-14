@@ -1,0 +1,95 @@
+name: Release
+
+# On a published release: build and test at the release's tag, pack the
+# plugin with shoko-build, attach the zip to the release and add the release
+# entry to manifest.json on the `metadata` branch. Shoko installs from that
+# manifest (Settings > Plugin Management > Repositories > Add Repository).
+
+on:
+  release:
+    types: [published]
+
+env:
+  METADATA_BRANCH: metadata
+  MANIFEST_PATH: manifest.json
+  ASSET_BASE_URL: ${{ github.server_url }}/${{ github.repository }}/releases/download
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      # The metadata branch is seeded once by hand; without it the run stops
+      # here, before anything is built or uploaded.
+      - name: Fetch the live manifest
+        run: |
+          git fetch --no-tags origin "+refs/heads/${METADATA_BRANCH}:refs/remotes/origin/${METADATA_BRANCH}"
+          git show "origin/${METADATA_BRANCH}:${MANIFEST_PATH}" > "${RUNNER_TEMP}/manifest.json"
+
+      # Through the environment, so markdown in the notes cannot run as shell.
+      - name: Read the release notes
+        env:
+          RELEASE_BODY: ${{ github.event.release.body }}
+        run: printf '%s' "${RELEASE_BODY}" > "${RUNNER_TEMP}/release-notes.md"
+
+      - name: Check the version matches the tag
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          version="$(dotnet msbuild source/Shoko.Plugin.NextEpisode -getProperty:Version)"
+          if [ "v${version}" != "${TAG}" ]; then
+            echo "::error::The version in Directory.Build.props (${version}) is not the tag's (${TAG})."
+            exit 1
+          fi
+
+      - name: Build
+        run: dotnet build Shoko.Plugin.NextEpisode.slnx --configuration Release
+
+      - name: Test
+        run: dotnet test tests/Shoko.Plugin.NextEpisode.Tests.csproj --configuration Release --no-build
+
+      # The version pinned in .config/dotnet-tools.json, so a release is
+      # reproducible.
+      - name: Restore the build tool
+        run: dotnet tool restore
+
+      - name: Build and package
+        working-directory: source/Shoko.Plugin.NextEpisode
+        run: |
+          dotnet shoko-build \
+            --configuration Release \
+            --channel Stable \
+            --tag "${{ github.event.release.tag_name }}" \
+            --release-notes-path "${RUNNER_TEMP}/release-notes.md" \
+            --manifest "${RUNNER_TEMP}/manifest.json" \
+            --output "${GITHUB_WORKSPACE}/dist/{name}-{tag}-{runtime}.zip" \
+            --url "${ASSET_BASE_URL}/{tag}/{name}-{tag}-{runtime}.zip"
+
+      - name: Upload to the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "${{ github.event.release.tag_name }}" dist/*.zip --repo "${{ github.repository }}"
+
+      - name: Commit the manifest on the metadata branch
+        run: |
+          git reset --hard
+          git checkout -B "${METADATA_BRANCH}" "origin/${METADATA_BRANCH}"
+          cp "${RUNNER_TEMP}/manifest.json" "${MANIFEST_PATH}"
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add "${MANIFEST_PATH}"
+          if git diff --cached --quiet; then
+            echo "Manifest unchanged; nothing to commit."
+          else
+            git commit -m "ci: update manifest for ${{ github.event.release.tag_name }}"
+            git push origin "${METADATA_BRANCH}"
+          fi

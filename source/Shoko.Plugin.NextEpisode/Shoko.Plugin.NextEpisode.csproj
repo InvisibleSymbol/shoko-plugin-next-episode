@@ -9,6 +9,8 @@
         <NoWarn>$(NoWarn);CS1591</NoWarn>
         <EnableDynamicLoading>true</EnableDynamicLoading>
         <Title>Shoko Next Episode Matcher</Title>
+        <Authors>InvisibleSymbol</Authors>
+        <RepositoryUrl>https://github.com/InvisibleSymbol/shoko-plugin-next-episode</RepositoryUrl>
     </PropertyGroup>
 
     <PropertyGroup Label="Plugin">
