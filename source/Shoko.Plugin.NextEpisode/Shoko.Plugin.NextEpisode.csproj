@@ -30,5 +30,6 @@
     <ItemGroup>
         <InternalsVisibleTo Include="Shoko.Plugin.NextEpisode.Tests" />
         <InternalsVisibleTo Include="Shoko.Plugin.NextEpisode.Benchmarks" />
+        <InternalsVisibleTo Include="Shoko.Plugin.NextEpisode.Simulation" />
     </ItemGroup>
 </Project>

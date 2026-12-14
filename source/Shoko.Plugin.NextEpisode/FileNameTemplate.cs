@@ -93,6 +93,15 @@ public static partial class FileNameTemplate
         if (differingIndex != LastUnbracketedNumberIndex(next))
             return false;
 
+        // A version tag ("11v2" to "11v3", "11 v1" to "11 v2") is not an episode.
+        if (IsVersionNumber(next, differingIndex))
+            return false;
+
+        // Without a title before the episode ("S01E05-Some Title"), two shows
+        // that share the rest of the name cannot be told apart.
+        if (!HasTitleBefore(next, differingIndex))
+            return false;
+
         if (!int.TryParse(next[differingIndex], NumberStyles.None, CultureInfo.InvariantCulture, out var nextValue) ||
             !int.TryParse(previous[differingIndex], NumberStyles.None, CultureInfo.InvariantCulture, out var previousValue))
             return false;
@@ -102,6 +111,61 @@ public static partial class FileNameTemplate
 
         newNumber = nextValue;
         return true;
+    }
+
+    /// <summary>
+    ///   Whether the number at <paramref name="index"/> is a version: right
+    ///   after a <c>v</c> or <c>V</c> that is not the end of a word ("11v2",
+    ///   "11 v2", but not "Rev2").
+    /// </summary>
+    internal static bool IsVersionNumber(string[] parts, int index)
+    {
+        var before = parts[index - 1].TrimEnd(' ');
+        if (before.Length == 0 || before[^1] is not ('v' or 'V'))
+            return false;
+
+        // Directly after the previous number ("11v2"), or after a non-letter.
+        return before.Length == 1 || !char.IsLetter(before[^2]);
+    }
+
+    /// <summary>
+    ///   Whether some title text, two or more letters in a row outside
+    ///   brackets, comes before the number at <paramref name="index"/>.
+    /// </summary>
+    internal static bool HasTitleBefore(string[] parts, int index)
+    {
+        var depth = 0;
+        var run = 0;
+        for (var i = 0; i < index; i += 2)
+        {
+            // Numbers in between break a run of letters.
+            run = 0;
+            foreach (var character in parts[i])
+            {
+                if (character is '[' or '(')
+                {
+                    depth++;
+                    run = 0;
+                }
+                else if (character is ']' or ')')
+                {
+                    if (depth > 0)
+                        depth--;
+                    run = 0;
+                }
+                else if (depth == 0 && char.IsLetter(character))
+                {
+                    if (++run >= 2)
+                        return true;
+                }
+                else
+                {
+                    run = 0;
+                }
+            }
+        }
+
+        return false;
     }
 
     /// <summary>

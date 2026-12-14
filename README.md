@@ -12,6 +12,8 @@ AniDB stays first. The release this plugin saves has no source and no languages,
 | Allowed difference 1 | Exactly one number, exactly one higher than in the previous file |
 | Allowed difference 2 | `[XXXXXXXX]` / `(XXXXXXXX)` tags equal to that file's own CRC32 |
 | Episode position | The differing number must be the last number outside brackets, so `S2 - 05` → `S3 - 05` is not an episode bump |
+| Version tags | A number right after a `v`/`V` that is not the end of a word (`11v2`, `11 v2`) is a version, never the episode |
+| Title | Two or more letters in a row outside brackets must come before the episode, so a name like `S01E05-Some Title` (no show title) never matches |
 | Everything else | Must match character for character (case, spaces, group, resolution, extension) |
 | Previous file | Must be linked to exactly one regular AniDB episode, at 100% |
 | Several previous files | Allowed only if all are linked to the same episode |
@@ -24,6 +26,27 @@ AniDB stays first. The release this plugin saves has no source and no languages,
 | `[GroupB] Show C S2 - 11 [1080p HEVC][1A2B3C4D].mkv` | `… - 10 [1080p HEVC][<own crc>].mkv` → E10 | E11 |
 | `[GroupB] Show F Part II S2 - 23 […]` | `… - 22 […]` → E9 | E10 |
 | `[GroupA] Show E - S01E11v2.mkv` | `… S01E10.mkv` | no match |
+| `[GroupB] Show C - 11v3 […]` | `… - 11v2 […]` → E11 | no match |
+
+## Simulation on a real library
+
+`simulation/` runs the real provider leave-one-out over a library export: each linked file is treated as new, and the provider's pick is compared with the file's actual link. The export holds real file names and never goes into this repository.
+
+```bash
+podman run --rm -v "$PWD":/src:Z -v /path/to/export:/data:Z -w /src/simulation mcr.microsoft.com/dotnet/sdk:10.0 dotnet run -c Release -- /data/library.json /data/report.tsv
+```
+
+Export shape: `{ "files": [{ "id", "size", "name", "crc", "links": [{ "aid", "eid", "pct" }] }], "anime": { "<aid>": [{ "id", "type", "num" }] } }`, from Shoko's `/api/v3/File?include=XRefs` and `/api/v3/Series/AniDB/{aid}/Episode`.
+
+Result on one real library, version 1.0.1:
+
+| Outcome | Share of picks |
+|---|---|
+| Correct | 99.8% |
+| Wrong because the previous file was itself linked wrong | ~0.1% |
+| Wrong because the group numbers differently from AniDB (recaps AniDB counts as specials, double episodes, compilations) | ~0.1% |
+
+The guards added in 1.0.1 (version tags, missing title) removed every wrong pick the plugin itself caused, without losing a correct one. In practice the plugin only acts on files AniDB does not know yet, and AniDB's release replaces its pick once AniDB has the file.
 
 ## Lookup
 
