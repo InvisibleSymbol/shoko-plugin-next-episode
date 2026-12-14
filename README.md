@@ -16,7 +16,7 @@ AniDB stays first. The release this plugin saves has no source and no languages,
 | Previous file | Must be linked to exactly one regular AniDB episode, at 100% |
 | Several previous files | Allowed only if all are linked to the same episode |
 | Target | Same AniDB anime, AniDB episode number + 1; refreshed from AniDB once if missing |
-| Never matched | `v2`, `.5`, `END`, gaps, season changes, specials, multi-episode files |
+| Never matched | `v2`, `.5`, `END`, gaps, season changes, specials, multi-episode files, scene-style names with numbers after the episode (`S02E06.1080p.WEB.H264`) |
 
 | New file | Previous file | Result |
 |---|---|---|
@@ -34,6 +34,27 @@ AniDB stays first. The release this plugin saves has no source and no languages,
 | Match | Compares the new file's current name, then its original name, against the index | In-memory |
 | Verify | Each matched video must still exist, still carry the matched name (current first, original as fallback) and have the same CRC32; links are read live | A few cached reads |
 | Stale match | Full rebuild of the index, then one more try | As the first lookup |
+
+## Performance
+
+Synthetic library of 15,000 videos (600 shows × 25 episodes, four naming styles, 10% renamed after import), BenchmarkDotNet short job, .NET 10 SDK container:
+
+| Benchmark | Mean | Allocated |
+|---|---|---|
+| Split one name | 0.50 µs | 1.7 KiB |
+| Compare two split names, match | 33 ns | 0 |
+| Compare, same part count, mismatch | 7.7 ns | 0 |
+| Compare, different part count | 0.4 ns | 0 |
+| Scan the whole index once | 200 µs | 0.4 KiB |
+| Warm lookup, miss | 172 µs | 1.7 KiB |
+| Warm lookup, hit (includes Moq-mocked links and anime) | 234 µs | 23 KiB |
+| Build the index (first lookup) | 26 ms | 26 MiB transient, ~7 MiB retained |
+
+In Shoko the build also reads every video's original name from the database, once. `PerformanceTests` asserts the same shape with loose budgets: one build, no original-name reads for library videos on warm lookups, incremental indexing of new imports.
+
+```bash
+podman run --rm -v "$PWD":/src:Z -w /src/benchmarks mcr.microsoft.com/dotnet/sdk:10.0 dotnet run -c Release -- --filter "*" --job short
+```
 
 ## Build and test
 

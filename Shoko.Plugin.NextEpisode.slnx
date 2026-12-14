@@ -1,4 +1,5 @@
 <Solution>
   <Project Path="source/Shoko.Plugin.NextEpisode/Shoko.Plugin.NextEpisode.csproj" />
   <Project Path="tests/Shoko.Plugin.NextEpisode.Tests.csproj" />
+  <Project Path="benchmarks/Shoko.Plugin.NextEpisode.Benchmarks.csproj" />
 </Solution>

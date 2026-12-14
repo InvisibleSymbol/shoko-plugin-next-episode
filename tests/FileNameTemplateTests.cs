@@ -58,6 +58,9 @@ public class FileNameTemplateTests
     [InlineData("[GroupB] Show - 12 END [1080p HEVC].mkv", "[GroupB] Show - 11 [1080p HEVC].mkv")]
     // A number after the episode is the last one, so the episode can't be told apart.
     [InlineData("Show - 05 - Part 2.mkv", "Show - 04 - Part 2.mkv")]
+    // Scene-style names put numbers after the episode (1080p is bracket-free here, H264 too),
+    // so the episode is not the last number and the rule refuses them.
+    [InlineData("Show.S02E06.1080p.WEB.H264-GROUP.mkv", "Show.S02E05.1080p.WEB.H264-GROUP.mkv")]
     // No number at all.
     [InlineData("Show.mkv", "Show.mkv")]
     public void RejectsAnythingButAnEpisodeBump(string newName, string previousName)
