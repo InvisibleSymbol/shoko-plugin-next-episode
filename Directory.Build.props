@@ -1,0 +1,7 @@
+<Project>
+    <PropertyGroup>
+        <Version>1.0.0</Version>
+        <!-- Match the Shoko Server the plugin runs on. -->
+        <ShokoAbstractionsVersion>6.0.1</ShokoAbstractionsVersion>
+    </PropertyGroup>
+</Project>

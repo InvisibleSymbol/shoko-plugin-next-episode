@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+    <PropertyGroup>
+        <TargetFramework>net10.0</TargetFramework>
+        <OutputType>Library</OutputType>
+        <LangVersion>latest</LangVersion>
+        <Nullable>enable</Nullable>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <GenerateDocumentationFile>true</GenerateDocumentationFile>
+        <NoWarn>$(NoWarn);CS1591</NoWarn>
+        <EnableDynamicLoading>true</EnableDynamicLoading>
+        <Title>Shoko Next Episode Matcher</Title>
+    </PropertyGroup>
+
+    <PropertyGroup Label="Plugin">
+        <PluginGenerateClass>true</PluginGenerateClass>
+        <PluginID>7399b0b9-6791-484b-9f6c-78b98728afdf</PluginID>
+        <PluginName>Next Episode Matcher</PluginName>
+        <PluginOverview>Links a file AniDB does not know yet to the episode after the one its previous file is linked to, when the two file names differ only in the episode number and the CRC tag.</PluginOverview>
+        <PluginNamespace>next-episode</PluginNamespace>
+        <PluginTags>release,filename,anidb</PluginTags>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <PackageReference Include="Shoko.Abstractions" Version="$(ShokoAbstractionsVersion)" ExcludeAssets="runtime" />
+        <PackageReference Include="Shoko.BuildTools.Targets" Version="0.8.0" PrivateAssets="All" ExcludeAssets="runtime" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <InternalsVisibleTo Include="Shoko.Plugin.NextEpisode.Tests" />
+    </ItemGroup>
+</Project>
