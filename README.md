@@ -8,7 +8,7 @@ AniDB stays first. The release this plugin saves has no source and no languages,
 
 | Rule | Detail |
 |---|---|
-| Names compared | Original name at import (`EarliestKnownName`), else the current file name |
+| Names compared | Current file name first, original name at import (`EarliestKnownName`) as fallback |
 | Allowed difference 1 | Exactly one number, exactly one higher than in the previous file |
 | Allowed difference 2 | `[XXXXXXXX]` / `(XXXXXXXX)` tags equal to that file's own CRC32 |
 | Episode position | The differing number must be the last number outside brackets, so `S2 - 05` → `S3 - 05` is not an episode bump |
