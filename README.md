@@ -25,6 +25,16 @@ AniDB stays first. The release this plugin saves has no source and no languages,
 | `[GroupB] Show F Part II S2 - 23 […]` | `… - 22 […]` → E9 | E10 |
 | `[GroupA] Show E - S01E11v2.mkv` | `… S01E10.mkv` | no match |
 
+## Lookup
+
+| Step | What happens | Cost |
+|---|---|---|
+| First lookup | Builds an in-memory index of every video's current name, original name (`EarliestKnownName`) and CRC32 | One DB query per video, once |
+| Every lookup | Indexes videos with an ID above the highest indexed one (new imports) | In-memory, plus one DB query per new video |
+| Match | Compares the new file's current name, then its original name, against the index | In-memory |
+| Verify | Each matched video must still exist, still carry the matched name (current first, original as fallback) and have the same CRC32; links are read live | A few cached reads |
+| Stale match | Full rebuild of the index, then one more try | As the first lookup |
+
 ## Build and test
 
 Needs the .NET 10 SDK, or the SDK container:

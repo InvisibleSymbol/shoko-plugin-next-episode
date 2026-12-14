@@ -22,13 +22,30 @@ namespace Shoko.Plugin.NextEpisode;
 ///   rescan schedule; AniDB's release replaces this one once AniDB knows the
 ///   file.
 /// </remarks>
-public class NextEpisodeProvider(
-    ILogger<NextEpisodeProvider> logger,
-    IVideoService videoService,
-    IAnidbService anidbService
-) : IReleaseInfoProvider
+public class NextEpisodeProvider : IReleaseInfoProvider
 {
     private const string Crc32 = "CRC32";
+
+    private readonly ILogger<NextEpisodeProvider> _logger;
+
+    private readonly IVideoService _videoService;
+
+    private readonly IAnidbService _anidbService;
+
+    private readonly VideoNameIndex _index;
+
+    public NextEpisodeProvider(ILogger<NextEpisodeProvider> logger, IVideoService videoService, IAnidbService anidbService)
+    {
+        _logger = logger;
+        _videoService = videoService;
+        _anidbService = anidbService;
+        _index = new(videoService);
+    }
+
+    /// <summary>
+    ///   The name index, for tests.
+    /// </summary>
+    internal VideoNameIndex Index => _index;
 
     /// <inheritdoc/>
     public string Name => "Next Episode";
@@ -48,36 +65,38 @@ public class NextEpisodeProvider(
     public async Task<ReleaseInfo?> GetReleaseInfoForVideo(ReleaseInfoContext context, CancellationToken cancellationToken)
     {
         var video = context.Video;
-        if (GetFileName(video) is not { } fileName)
+        var crc32 = GetCrc32(video);
+
+        // The current name first, the original name only if that finds nothing.
+        string? fileName = null;
+        NextEpisodeTarget? target = null;
+        var reason = "No file name.";
+        foreach (var name in GetNamesToTry(video))
         {
-            logger.LogDebug("No file name for video {VideoID}.", video.LocalID);
-            return null;
+            var result = Resolve(video, name, crc32);
+            reason = result.Reason;
+            if (result.Target is not null)
+            {
+                fileName = name;
+                target = result.Target;
+                break;
+            }
         }
 
-        var crc32 = GetCrc32(video);
-        var linkedFiles = videoService.GetAllVideos()
-            .Where(other => other.LocalID != video.LocalID)
-            .Select(other => (Video: other, Name: GetFileName(other)))
-            // Cheap name check first, so cross-references are only read for real candidates.
-            .Where(pair => pair.Name is not null && FileNameTemplate.IsNextEpisode(fileName, crc32, pair.Name, GetCrc32(pair.Video), out _))
-            .Select(pair => new LinkedFile(pair.Name!, GetCrc32(pair.Video), GetLinks(pair.Video)))
-            .Where(file => file.Links.Count > 0);
-
-        var result = NextEpisodeResolver.Resolve(fileName, crc32, linkedFiles);
-        if (result.Target is not { } target)
+        if (fileName is null || target is null)
         {
-            logger.LogDebug("No next-episode match for {FileName}: {Reason}", fileName, result.Reason);
+            _logger.LogDebug("No next-episode match for video {VideoID}: {Reason}", video.LocalID, reason);
             return null;
         }
 
         var episode = await FindEpisode(target.AnimeID, target.EpisodeNumber, cancellationToken).ConfigureAwait(false);
         if (episode is null)
         {
-            logger.LogInformation("Anime {AnimeID} has no episode {EpisodeNumber} for {FileName}.", target.AnimeID, target.EpisodeNumber, fileName);
+            _logger.LogInformation("Anime {AnimeID} has no episode {EpisodeNumber} for {FileName}.", target.AnimeID, target.EpisodeNumber, fileName);
             return null;
         }
 
-        logger.LogInformation(
+        _logger.LogInformation(
             "Matched {FileName} to anime {AnimeID} episode {EpisodeNumber} (episode {EpisodeID}), following {PreviousFileName}.",
             fileName, target.AnimeID, target.EpisodeNumber, episode.AnidbID, target.PreviousFileName
         );
@@ -104,13 +123,80 @@ public class NextEpisodeProvider(
         => Task.FromResult<ReleaseInfo?>(null);
 
     /// <summary>
-    ///   The name to compare: the earliest known name, so a renamer changing
-    ///   names after import does not matter, else the first file's name.
+    ///   Finds the target for one name of the video, from the cached index.
     /// </summary>
-    internal static string? GetFileName(IVideo video)
-        => !string.IsNullOrEmpty(video.EarliestKnownName)
-            ? Path.GetFileName(video.EarliestKnownName)
-            : video.Files.FirstOrDefault()?.FileName;
+    /// <remarks>
+    ///   Each cached match is checked against the live video: it must still
+    ///   exist, still carry the matched name and have the same CRC32. If one
+    ///   does not, the index is rebuilt and the lookup runs once more. The
+    ///   episode links are always read from the live video.
+    /// </remarks>
+    private ResolveResult Resolve(IVideo video, string fileName, string? crc32)
+    {
+        var parts = FileNameTemplate.Split(fileName, crc32);
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            var matches = _index.GetNames()
+                .Where(entry => entry.VideoID != video.LocalID && FileNameTemplate.IsNextEpisode(parts, entry.Parts, out _))
+                .GroupBy(entry => entry.VideoID)
+                .Select(group => group.First())
+                .ToList();
+            if (matches.Count == 0)
+                return ResolveResult.Fail("No file with the same name and the previous episode number.");
+
+            var linkedFiles = new List<LinkedFile>();
+            var isStale = false;
+            foreach (var match in matches)
+            {
+                var live = _videoService.GetVideoByID(match.VideoID);
+                if (live is null || !HasName(live, match.Name) || !string.Equals(GetCrc32(live), match.Crc32, StringComparison.OrdinalIgnoreCase))
+                {
+                    isStale = true;
+                    break;
+                }
+
+                linkedFiles.Add(new(match.Name, match.Crc32, GetLinks(live)));
+            }
+
+            if (isStale)
+            {
+                _logger.LogDebug("Name index is out of date for {FileName}, rebuilding it.", fileName);
+                _index.Rebuild();
+                continue;
+            }
+
+            return NextEpisodeResolver.Resolve(fileName, crc32, linkedFiles.Where(file => file.Links.Count > 0));
+        }
+
+        return ResolveResult.Fail("Name index was still out of date after a rebuild.");
+    }
+
+    private static IEnumerable<string> GetNamesToTry(IVideo video)
+    {
+        var current = GetCurrentFileName(video);
+        if (current is not null)
+            yield return current;
+
+        var original = GetOriginalFileName(video);
+        if (original is not null && !string.Equals(original, current, StringComparison.Ordinal))
+            yield return original;
+    }
+
+    private static bool HasName(IVideo video, string name)
+        => string.Equals(GetCurrentFileName(video), name, StringComparison.Ordinal) ||
+            string.Equals(GetOriginalFileName(video), name, StringComparison.Ordinal);
+
+    /// <summary>
+    ///   The name of the video's first file, from Shoko's cache.
+    /// </summary>
+    internal static string? GetCurrentFileName(IVideo video)
+        => video.Files.FirstOrDefault()?.FileName is { Length: > 0 } name ? name : null;
+
+    /// <summary>
+    ///   The first name Shoko saw for the video's hash. Costs a database query.
+    /// </summary>
+    internal static string? GetOriginalFileName(IVideo video)
+        => video.EarliestKnownName is { Length: > 0 } name ? Path.GetFileName(name) : null;
 
     internal static string? GetCrc32(IVideo video)
         => video.Hashes.FirstOrDefault(hash => string.Equals(hash.Type, Crc32, StringComparison.OrdinalIgnoreCase))?.Value;
@@ -125,13 +211,13 @@ public class NextEpisodeProvider(
 
     private async Task<IAnidbEpisode?> FindEpisode(int animeID, int episodeNumber, CancellationToken cancellationToken)
     {
-        var anime = anidbService.SearchAnimeByID(animeID)?.AnidbAnime;
+        var anime = _anidbService.SearchAnimeByID(animeID)?.AnidbAnime;
         if (FindEpisode(anime, episodeNumber) is { } episode)
             return episode;
 
         try
         {
-            anime = await anidbService.RefreshAnimeByID(
+            anime = await _anidbService.RefreshAnimeByID(
                 animeID,
                 AnidbRefreshMethod.Cache | AnidbRefreshMethod.Remote | AnidbRefreshMethod.SkipSupplementaryUpdate,
                 cancellationToken
@@ -139,7 +225,7 @@ public class NextEpisodeProvider(
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            logger.LogWarning(ex, "Could not refresh anime {AnimeID}.", animeID);
+            _logger.LogWarning(ex, "Could not refresh anime {AnimeID}.", animeID);
             return null;
         }
 

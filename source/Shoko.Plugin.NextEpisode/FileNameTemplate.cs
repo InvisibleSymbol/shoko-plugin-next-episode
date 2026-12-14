@@ -56,10 +56,15 @@ public static partial class FileNameTemplate
     /// <param name="newNumber">The episode number in the new name.</param>
     /// <returns><c>true</c> if the names follow on from each other.</returns>
     public static bool IsNextEpisode(string newName, string? newCrc32, string previousName, string? previousCrc32, out int newNumber)
+        => IsNextEpisode(Split(newName, newCrc32), Split(previousName, previousCrc32), out newNumber);
+
+    /// <summary>
+    ///   Same as the string overload, on names already split by
+    ///   <see cref="Split"/>.
+    /// </summary>
+    internal static bool IsNextEpisode(string[] next, string[] previous, out int newNumber)
     {
         newNumber = 0;
-        var next = Split(newName, newCrc32);
-        var previous = Split(previousName, previousCrc32);
         if (next.Length != previous.Length)
             return false;
 

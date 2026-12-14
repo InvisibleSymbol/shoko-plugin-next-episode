@@ -26,7 +26,8 @@ public class NextEpisodeProviderTests
     private NextEpisodeProvider CreateProvider()
     {
         var videoService = new Mock<IVideoService>();
-        videoService.Setup(s => s.GetAllVideos()).Returns(() => _videos);
+        videoService.Setup(s => s.GetAllVideos()).Returns(() => _videos.ToList());
+        videoService.Setup(s => s.GetVideoByID(It.IsAny<int>())).Returns((int id) => _videos.FirstOrDefault(v => v.LocalID == id));
         return new(NullLogger<NextEpisodeProvider>.Instance, videoService.Object, _anidb.Object);
     }
 
@@ -71,17 +72,27 @@ public class NextEpisodeProviderTests
         return xref.Object;
     }
 
-    private static IVideo Video(int id, string name, string crc32, params IVideoCrossReference[] xrefs)
+    private static IVideoFile FileNamed(string name)
+    {
+        var file = new Mock<IVideoFile>();
+        file.Setup(f => f.FileName).Returns(name);
+        return file.Object;
+    }
+
+    private static Mock<IVideo> VideoMock(int id, string name, string crc32, params IVideoCrossReference[] xrefs)
     {
         var video = new Mock<IVideo>();
         video.Setup(v => v.LocalID).Returns(id);
         video.Setup(v => v.EarliestKnownName).Returns(name);
         video.Setup(v => v.Size).Returns(1000 + id);
-        video.Setup(v => v.Files).Returns([]);
+        video.Setup(v => v.Files).Returns([FileNamed(name)]);
         video.Setup(v => v.Hashes).Returns([Hash("ED2K", $"ED2K{id:D28}"), Hash("CRC32", crc32)]);
         video.Setup(v => v.CrossReferences).Returns(xrefs);
-        return video.Object;
+        return video;
     }
+
+    private static IVideo Video(int id, string name, string crc32, params IVideoCrossReference[] xrefs)
+        => VideoMock(id, name, crc32, xrefs).Object;
 
     private static ReleaseInfoContext Context(IVideo video) => new() { Video = video, IsAutomatic = true };
 
@@ -207,6 +218,7 @@ public class NextEpisodeProviderTests
         renamed.Setup(v => v.EarliestKnownName).Returns("[GroupA] Show A - S01E09.mkv");
         renamed.Setup(v => v.Files).Returns([file.Object]);
         renamed.Setup(v => v.Hashes).Returns([]);
+        renamed.Setup(v => v.Size).Returns(1);
         renamed.Setup(v => v.CrossReferences).Returns([CrossReference(e9)]);
         _videos.Add(renamed.Object);
         var video = Video(2, "[GroupA] Show A - S01E10.mkv", "BBBBBBBB");
@@ -217,15 +229,148 @@ public class NextEpisodeProviderTests
     }
 
     [Fact]
-    public void FallsBackToTheFileNameWithoutAnEarliestKnownName()
+    public void ReadsTheCurrentAndOriginalNames()
     {
-        var file = new Mock<IVideoFile>();
-        file.Setup(f => f.FileName).Returns("Show - 02.mkv");
         var video = new Mock<IVideo>();
-        video.Setup(v => v.EarliestKnownName).Returns((string?)null);
-        video.Setup(v => v.Files).Returns([file.Object]);
+        video.Setup(v => v.EarliestKnownName).Returns("/some/folder/Show - 02.mkv");
+        video.Setup(v => v.Files).Returns([FileNamed("Renamed.mkv")]);
 
-        Assert.Equal("Show - 02.mkv", NextEpisodeProvider.GetFileName(video.Object));
+        Assert.Equal("Renamed.mkv", NextEpisodeProvider.GetCurrentFileName(video.Object));
+        Assert.Equal("Show - 02.mkv", NextEpisodeProvider.GetOriginalFileName(video.Object));
+    }
+
+    [Fact]
+    public async Task MatchesANewFileByItsOriginalNameIfTheCurrentOneFindsNothing()
+    {
+        var e1 = Episode(1, 1);
+        SetCachedAnime(Anime(e1, Episode(2, 2)));
+        _videos.Add(Video(1, "Show - 01.mkv", "AAAAAAAA", CrossReference(e1)));
+        var video = VideoMock(2, "Show - 02.mkv", "BBBBBBBB");
+        video.Setup(v => v.Files).Returns([FileNamed("Renamed by something.mkv")]);
+
+        var release = await CreateProvider().GetReleaseInfoForVideo(Context(video.Object), CancellationToken.None);
+
+        Assert.Equal(2, Assert.Single(release!.CrossReferences).AnidbEpisodeID);
+        Assert.Equal("Show - 02.mkv", release.OriginalFilename);
+    }
+
+    [Fact]
+    public async Task LaterLookupsUseTheIndexWithoutReadingOriginalNamesAgain()
+    {
+        var e1 = Episode(1, 1);
+        var e2 = Episode(2, 2);
+        SetCachedAnime(Anime(e1, e2, Episode(3, 3)));
+        var previous = VideoMock(1, "Show - 01.mkv", "AAAAAAAA", CrossReference(e1));
+        var bystander = VideoMock(2, "Other - 07.mkv", "CCCCCCCC");
+        _videos.Add(previous.Object);
+        _videos.Add(bystander.Object);
+        var provider = CreateProvider();
+
+        Assert.NotNull(await provider.GetReleaseInfoForVideo(Context(Video(10, "Show - 02.mkv", "BBBBBBBB")), CancellationToken.None));
+        Assert.NotNull(await provider.GetReleaseInfoForVideo(Context(Video(11, "Show - 02.mkv", "DDDDDDDD")), CancellationToken.None));
+
+        Assert.Equal(1, provider.Index.BuildCount);
+        // Read once, by the build. The match is confirmed by its current name, which is cached in Shoko.
+        bystander.Verify(v => v.EarliestKnownName, Times.Once);
+        previous.Verify(v => v.EarliestKnownName, Times.Once);
+    }
+
+    [Fact]
+    public async Task PicksUpFilesImportedAfterTheBuildWithoutRebuilding()
+    {
+        var e1 = Episode(1, 1);
+        var e2 = Episode(2, 2);
+        SetCachedAnime(Anime(e1, e2, Episode(3, 3)));
+        _videos.Add(Video(1, "Show - 01.mkv", "AAAAAAAA", CrossReference(e1)));
+        var provider = CreateProvider();
+        Assert.NotNull(await provider.GetReleaseInfoForVideo(Context(Video(2, "Show - 02.mkv", "BBBBBBBB")), CancellationToken.None));
+
+        // Episode 2 gets imported and linked after the index was built.
+        _videos.Add(Video(3, "Show - 02.mkv", "BBBBBBBB", CrossReference(e2)));
+        var release = await provider.GetReleaseInfoForVideo(Context(Video(4, "Show - 03.mkv", "CCCCCCCC")), CancellationToken.None);
+
+        Assert.Equal(3, Assert.Single(release!.CrossReferences).AnidbEpisodeID);
+        Assert.Equal(1, provider.Index.BuildCount);
+    }
+
+    [Fact]
+    public async Task RebuildsTheIndexWhenTheCachedMatchWasDeleted()
+    {
+        var e1 = Episode(1, 1);
+        SetCachedAnime(Anime(e1, Episode(2, 2)));
+        var previous = Video(1, "Show - 01.mkv", "AAAAAAAA", CrossReference(e1));
+        _videos.Add(previous);
+        var provider = CreateProvider();
+        Assert.Null(await provider.GetReleaseInfoForVideo(Context(Video(5, "Unrelated - 01.mkv", "EEEEEEEE")), CancellationToken.None));
+
+        _videos.Remove(previous);
+        var release = await provider.GetReleaseInfoForVideo(Context(Video(2, "Show - 02.mkv", "BBBBBBBB")), CancellationToken.None);
+
+        Assert.Null(release);
+        Assert.Equal(2, provider.Index.BuildCount);
+    }
+
+    [Fact]
+    public async Task RebuildsTheIndexWhenTheCachedMatchWasRenamedAway()
+    {
+        var e1 = Episode(1, 1);
+        SetCachedAnime(Anime(e1, Episode(2, 2)));
+        var currentName = "Show - 01.mkv";
+        var originalName = "Show - 01.mkv";
+        var previous = VideoMock(1, "Show - 01.mkv", "AAAAAAAA", CrossReference(e1));
+        previous.Setup(v => v.Files).Returns(() => [FileNamed(currentName)]);
+        previous.Setup(v => v.EarliestKnownName).Returns(() => originalName);
+        _videos.Add(previous.Object);
+        var provider = CreateProvider();
+        Assert.Null(await provider.GetReleaseInfoForVideo(Context(Video(5, "Unrelated - 01.mkv", "EEEEEEEE")), CancellationToken.None));
+
+        // Neither name matches any more, so the cached entry is stale.
+        currentName = "Something else.mkv";
+        originalName = "Something else.mkv";
+        var release = await provider.GetReleaseInfoForVideo(Context(Video(2, "Show - 02.mkv", "BBBBBBBB")), CancellationToken.None);
+
+        Assert.Null(release);
+        Assert.Equal(2, provider.Index.BuildCount);
+    }
+
+    [Fact]
+    public async Task KeepsUsingTheIndexWhenOnlyTheCurrentNameChanged()
+    {
+        var e1 = Episode(1, 1);
+        SetCachedAnime(Anime(e1, Episode(2, 2)));
+        var currentName = "Show - 01.mkv";
+        var previous = VideoMock(1, "Show - 01.mkv", "AAAAAAAA", CrossReference(e1));
+        previous.Setup(v => v.Files).Returns(() => [FileNamed(currentName)]);
+        _videos.Add(previous.Object);
+        var provider = CreateProvider();
+        Assert.Null(await provider.GetReleaseInfoForVideo(Context(Video(5, "Unrelated - 01.mkv", "EEEEEEEE")), CancellationToken.None));
+
+        // Renamed after indexing; the original name still matches the cached entry.
+        currentName = "Renamed.mkv";
+        var release = await provider.GetReleaseInfoForVideo(Context(Video(2, "Show - 02.mkv", "BBBBBBBB")), CancellationToken.None);
+
+        Assert.Equal(2, Assert.Single(release!.CrossReferences).AnidbEpisodeID);
+        Assert.Equal(1, provider.Index.BuildCount);
+    }
+
+    [Fact]
+    public async Task ReadsTheLinksLiveNotFromTheIndex()
+    {
+        var e1 = Episode(1, 1);
+        SetCachedAnime(Anime(e1, Episode(2, 2)));
+        var links = new List<IVideoCrossReference>();
+        var previous = VideoMock(1, "Show - 01.mkv", "AAAAAAAA");
+        previous.Setup(v => v.CrossReferences).Returns(() => links);
+        _videos.Add(previous.Object);
+        var provider = CreateProvider();
+        Assert.Null(await provider.GetReleaseInfoForVideo(Context(Video(2, "Show - 02.mkv", "BBBBBBBB")), CancellationToken.None));
+
+        // Linked after the index was built.
+        links.Add(CrossReference(e1));
+        var release = await provider.GetReleaseInfoForVideo(Context(Video(2, "Show - 02.mkv", "BBBBBBBB")), CancellationToken.None);
+
+        Assert.Equal(2, Assert.Single(release!.CrossReferences).AnidbEpisodeID);
+        Assert.Equal(1, provider.Index.BuildCount);
     }
 
     [Fact]
